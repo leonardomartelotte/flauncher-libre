@@ -370,7 +370,7 @@ class $CategoriesTable extends Categories with TableInfo<$CategoriesTable, Categ
   static const VerificationMeta _columnsCountMeta = const VerificationMeta('columnsCount');
   @override
   late final GeneratedColumn<int> columnsCount = GeneratedColumn<int>('columns_count', aliasedName, false,
-      type: DriftSqlType.int, requiredDuringInsert: false, defaultValue: Constant(6));
+      type: DriftSqlType.int, requiredDuringInsert: false, defaultValue: Constant(9));
   static const VerificationMeta _orderMeta = const VerificationMeta('order');
   @override
   late final GeneratedColumn<int> order =

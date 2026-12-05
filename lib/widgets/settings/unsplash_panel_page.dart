@@ -16,226 +16,116 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/unsplash_service.dart';
 import 'package:flauncher/widgets/ensure_visible.dart';
-import 'package:flauncher/widgets/focus_keyboard_listener.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-class UnsplashPanelPage extends StatelessWidget {
+/// "Bing" wallpaper page (route name kept from the former Unsplash page).
+class UnsplashPanelPage extends StatefulWidget {
   static const String routeName = "unsplash_panel";
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            Text("Unsplash", style: Theme.of(context).textTheme.titleLarge),
-            Divider(),
-            Material(
-              type: MaterialType.transparency,
-              child: TabBar(
-                tabs: [
-                  Tab(child: Row(children: [Icon(Icons.sync), SizedBox(width: 8), Text("Random")])),
-                  Tab(child: Row(children: [Icon(Icons.search), SizedBox(width: 8), Text("Search")])),
-                ],
-              ),
-            ),
-            SizedBox(height: 8),
-            Expanded(child: TabBarView(children: [_RandomTab(), _SearchTab()])),
-          ],
-        ),
-      );
+  State<UnsplashPanelPage> createState() => _UnsplashPanelPageState();
 }
 
-class _RandomTab extends StatefulWidget {
-  @override
-  State<_RandomTab> createState() => _RandomTabState();
-}
+class _UnsplashPanelPageState extends State<UnsplashPanelPage> {
+  late final Future<List<Photo>> _recent = context.read<WallpaperService>().recentPhotos();
+  bool _busy = false;
 
-class _RandomTabState extends State<_RandomTab> {
-  bool enabled = true;
-
-  @override
-  Widget build(BuildContext context) => GridView.count(
-          shrinkWrap: true,
-          crossAxisCount: 2,
-          childAspectRatio: 16 / 9,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          children: [
-            _randomCard("Landscape", AssetImage("assets/landscape.png"), autofocus: true),
-            _randomCard("Abstract", AssetImage("assets/abstract.png")),
-            _randomCard("Minimal", AssetImage("assets/minimal.png")),
-            _randomCard("Texture", AssetImage("assets/texture.png")),
-            _randomCard("Architecture", AssetImage("assets/architecture.png")),
-            _randomCard("Plant", AssetImage("assets/plant.png")),
-            _randomCard("Technology", AssetImage("assets/technology.png")),
-            _randomCard("Animal", AssetImage("assets/animal.png")),
-            _randomCard("Colorful", AssetImage("assets/colorful.png")),
-            _randomCard("Space", AssetImage("assets/space.png")),
-          ]);
-
-  Widget _randomCard(String text, AssetImage assetImage, {bool autofocus = false}) => Focus(
-        canRequestFocus: false,
-        child: Builder(
-          builder: (context) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Card(
-                clipBehavior: Clip.antiAlias,
-                shape: _cardBorder(Focus.of(context).hasFocus),
-                child: InkWell(
-                  autofocus: autofocus,
-                  onTap: () async {
-                    if (enabled) {
-                      setState(() => enabled = false);
-                      try {
-                        await context.read<WallpaperService>().randomFromUnsplash("${text.toLowerCase()} wallpaper");
-                      } finally {
-                        setState(() => enabled = true);
-                      }
-                    }
-                  },
-                  child: Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Row(
-                      children: [
-                        Ink.image(
-                          image: assetImage,
-                          height: double.infinity,
-                          width: 32,
-                        ),
-                        SizedBox(width: 8),
-                        Flexible(child: Text(text, overflow: TextOverflow.ellipsis))
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (!enabled && Focus.of(context).hasFocus) Center(child: CircularProgressIndicator()),
-            ],
-          ),
-        ),
-      );
-
-  ShapeBorder? _cardBorder(bool hasFocus) => hasFocus
-      ? RoundedRectangleBorder(side: BorderSide(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(4))
-      : null;
-}
-
-class _SearchTab extends StatefulWidget {
-  @override
-  State<_SearchTab> createState() => _SearchTabState();
-}
-
-class _SearchTabState extends State<_SearchTab> {
-  bool enabled = true;
-  List<Photo> _searchResults = [];
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Não foi possível baixar a imagem do Bing.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Column(
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(4, 0, 4, 16),
-            child: FocusKeyboardListener(
-              onPressed: (key) {
-                if (key == LogicalKeyboardKey.arrowDown) {
-                  FocusScope.of(context).nextFocus();
-                  return KeyEventResult.handled;
-                }
-                if (key == LogicalKeyboardKey.arrowUp) {
-                  FocusScope.of(context).previousFocus();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              builder: (context) => TextField(
-                decoration: InputDecoration(labelText: "Search", isDense: true),
-                keyboardType: TextInputType.text,
-                onSubmitted: (value) async {
-                  if (enabled) {
-                    setState(() {
-                      enabled = false;
-                      _searchResults = [];
-                    });
-                    try {
-                      final searchResults = await context.read<WallpaperService>().searchFromUnsplash(value);
-                      setState(() => _searchResults = searchResults);
-                    } finally {
-                      setState(() => enabled = true);
-                    }
-                  }
-                },
-              ),
+          Text("Bing", style: Theme.of(context).textTheme.titleLarge),
+          Divider(),
+          Selector<SettingsService, bool>(
+            selector: (_, settings) => settings.bingDailyEnabled,
+            builder: (context, dailyEnabled, _) => SwitchListTile(
+              autofocus: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 8),
+              value: dailyEnabled,
+              title: Text("Imagem do dia"),
+              subtitle: Text("Troca o papel de parede automaticamente todos os dias."),
+              dense: true,
+              secondary: _busy ? SizedBox(width: 24, height: 24, child: CircularProgressIndicator()) : null,
+              onChanged: (value) => _run(() => value
+                  ? context.read<WallpaperService>().enableDaily()
+                  : context.read<WallpaperService>().disableDaily()),
             ),
           ),
+          Divider(),
+          Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text("Ou escolha uma dos últimos dias:", style: Theme.of(context).textTheme.bodySmall),
+          ),
           Expanded(
-            child: GridView.count(
-              shrinkWrap: true,
-              crossAxisCount: 2,
-              childAspectRatio: 16 / 11,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              children: _searchResults
-                  .asMap()
-                  .entries
-                  .map((item) => EnsureVisible(alignment: 0.5, child: _searchResultCard(item.key, item.value)))
-                  .toList(),
+            child: FutureBuilder<List<Photo>>(
+              future: _recent,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Text("Sem conexão com o Bing."));
+                }
+                if (!snapshot.hasData) {
+                  return Center(child: CircularProgressIndicator());
+                }
+                final photos = snapshot.data!;
+                return GridView.count(
+                  crossAxisCount: 2,
+                  childAspectRatio: 16 / 11,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  children: photos.map((photo) => EnsureVisible(alignment: 0.5, child: _photoCard(photo))).toList(),
+                );
+              },
             ),
           ),
         ],
       );
 
-  Widget _searchResultCard(int index, Photo photo) => Focus(
+  Widget _photoCard(Photo photo) => Focus(
         canRequestFocus: false,
         child: Builder(
           builder: (context) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      shape: _cardBorder(Focus.of(context).hasFocus),
-                      child: InkWell(
-                        autofocus: index == 0,
-                        focusColor: Colors.transparent,
-                        onTap: () async {
-                          if (enabled) {
-                            setState(() => enabled = false);
-                            try {
-                              await context.read<WallpaperService>().setFromUnsplash(photo);
-                            } finally {
-                              setState(() => enabled = true);
-                            }
-                          }
-                        },
-                        child: Ink.image(image: NetworkImage(photo.small.toString()), fit: BoxFit.cover),
-                      ),
-                    ),
-                    if (!enabled && Focus.of(context).hasFocus) Center(child: CircularProgressIndicator()),
-                  ],
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  shape: Focus.of(context).hasFocus
+                      ? RoundedRectangleBorder(
+                          side: BorderSide(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(4))
+                      : null,
+                  child: InkWell(
+                    focusColor: Colors.transparent,
+                    onTap: () => _run(() => context.read<WallpaperService>().setPhoto(photo)),
+                    child: Ink.image(image: NetworkImage(photo.small.toString()), fit: BoxFit.cover),
+                  ),
                 ),
               ),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  photo.username,
-                  style: Theme.of(context).textTheme.bodySmall!.copyWith(decoration: TextDecoration.underline),
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(photo.username, style: Theme.of(context).textTheme.bodySmall, overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
         ),
       );
-
-  ShapeBorder? _cardBorder(bool hasFocus) => hasFocus
-      ? RoundedRectangleBorder(side: BorderSide(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(4))
-      : null;
 }

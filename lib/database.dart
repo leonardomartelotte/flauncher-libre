@@ -57,7 +57,7 @@ class Categories extends Table {
 
   IntColumn get rowHeight => integer().withDefault(Constant(110))();
 
-  IntColumn get columnsCount => integer().withDefault(Constant(6))();
+  IntColumn get columnsCount => integer().withDefault(Constant(9))();
 
   IntColumn get order => integer()();
 }
@@ -100,7 +100,7 @@ class FLauncherDatabase extends _$FLauncherDatabase {
   FLauncherDatabase.inMemory() : super(LazyDatabase(() => NativeDatabase.memory()));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -124,6 +124,9 @@ class FLauncherDatabase extends _$FLauncherDatabase {
           }
           if (from <= 4 && from != 1) {
             await migrator.addColumn(apps, apps.sideloaded);
+          }
+          if (from <= 5) {
+            await customStatement("UPDATE categories SET columns_count = 9 WHERE columns_count = 6");
           }
         },
         beforeOpen: (openingDetails) async {

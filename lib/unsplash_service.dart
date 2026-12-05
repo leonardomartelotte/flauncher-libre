@@ -16,46 +16,58 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:http/http.dart';
-import 'package:unsplash_client/unsplash_client.dart' as unsplash;
+import 'package:http/http.dart' as http;
 
-class UnsplashService {
-  final unsplash.UnsplashClient _unsplashClient;
+/// Wallpapers from the Bing "image of the day" archive. No account or API key needed.
+class BingService {
+  static const _host = "https://www.bing.com";
 
-  UnsplashService(this._unsplashClient);
+  Future<List<Photo>> _archive(int idx, int n) async {
+    final uri = Uri.parse("$_host/HPImageArchive.aspx?format=js&idx=$idx&n=$n&mkt=pt-PT");
+    final response = await http.get(uri);
+    if (response.statusCode != 200) {
+      throw Exception("Bing returned ${response.statusCode}");
+    }
+    final images = (jsonDecode(utf8.decode(response.bodyBytes))["images"] as List).cast<Map<String, dynamic>>();
+    return images.map(_buildPhoto).toList();
+  }
 
-  Future<Photo> randomPhoto(String query) async =>
-      (await _unsplashClient.photos.random(query: query, orientation: unsplash.PhotoOrientation.landscape).goAndGet())
-          .map(_buildPhoto)
-          .first;
+  /// Today's image.
+  Future<Photo> todayPhoto() async => (await _archive(0, 1)).first;
 
-  Future<List<Photo>> searchPhotos(String query) async => (await _unsplashClient.photos
-          .random(query: query, orientation: unsplash.PhotoOrientation.landscape, count: 30)
-          .goAndGet())
-      .map(_buildPhoto)
-      .toList();
+  /// The last ~16 days of images (the most Bing keeps in this archive).
+  Future<List<Photo>> recentPhotos() async {
+    final results = await Future.wait([_archive(0, 8), _archive(8, 8)]);
+    final seen = <String>{};
+    return results.expand((list) => list).where((photo) => seen.add(photo.id)).toList();
+  }
 
-  Future<Uint8List> downloadPhoto(Photo photo) => _downloadResized(photo);
-
-  Future<Uint8List> _downloadResized(Photo photo) async {
-    final size = window.physicalSize;
-    await _unsplashClient.photos.download(photo.id).goAndGet();
-    final uri = photo.raw.resizePhoto(
-      width: size.width.toInt(),
-      height: size.height.toInt(),
-      fit: unsplash.ResizeFitMode.clip,
-      format: unsplash.ImageFormat.jpg,
-      quality: 75,
-    );
-    final response = await get(uri);
+  Future<Uint8List> downloadPhoto(Photo photo) async {
+    final width = window.physicalSize.width;
+    final uri = width > 1920 ? photo.uhd : photo.raw;
+    final response = await http.get(uri);
+    if (response.statusCode != 200) {
+      throw Exception("Bing returned ${response.statusCode}");
+    }
     return response.bodyBytes;
   }
 
-  Photo _buildPhoto(unsplash.Photo photo) => Photo(photo.id, photo.user.name, photo.urls.small, photo.urls.raw,
-      photo.user.links.html.replace(queryParameters: {"utm_source": "flauncher", "utm_medium": "referral"}));
+  Photo _buildPhoto(Map<String, dynamic> image) {
+    final urlBase = image["urlbase"] as String;
+    final title = (image["title"] as String?) ?? "";
+    final copyright = (image["copyright"] as String?) ?? "";
+    return Photo(
+      urlBase,
+      title.isNotEmpty ? "$title · $copyright" : copyright,
+      Uri.parse("$_host${urlBase}_640x360.jpg"),
+      Uri.parse("$_host${urlBase}_1920x1080.jpg"),
+      Uri.parse("$_host${urlBase}_UHD.jpg"),
+    );
+  }
 }
 
 class Photo {
@@ -63,7 +75,7 @@ class Photo {
   final String username;
   final Uri small;
   final Uri raw;
-  final Uri userLink;
+  final Uri uhd;
 
-  Photo(this.id, this.username, this.small, this.raw, this.userLink);
+  Photo(this.id, this.username, this.small, this.raw, this.uhd);
 }

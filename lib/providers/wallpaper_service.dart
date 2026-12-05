@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,32 +31,55 @@ import 'package:path_provider/path_provider.dart';
 class WallpaperService extends ChangeNotifier {
   final ImagePicker _imagePicker;
   final FLauncherChannel _fLauncherChannel;
-  final UnsplashService _unsplashService;
-  late SettingsService _settingsService;
+  final BingService _bingService;
+  SettingsService? _settingsService;
 
-  late final File _wallpaperFile;
+  final Completer<File> _wallpaperFile = Completer();
   Uint8List? _wallpaper;
+  Timer? _dailyTimer;
+  bool _refreshing = false;
 
   Uint8List? get wallpaperBytes => _wallpaper;
 
   FLauncherGradient get gradient => FLauncherGradients.all.firstWhere(
-        (gradient) => gradient.uuid == _settingsService.gradientUuid,
+        (gradient) => gradient.uuid == _settingsService?.gradientUuid,
         orElse: () => FLauncherGradients.greatWhale,
       );
 
-  set settingsService(SettingsService settingsService) => _settingsService = settingsService;
+  set settingsService(SettingsService settingsService) {
+    final firstTime = _settingsService == null;
+    _settingsService = settingsService;
+    if (firstTime) {
+      refreshDaily();
+    }
+  }
 
-  WallpaperService(this._imagePicker, this._fLauncherChannel, this._unsplashService) {
+  WallpaperService(this._imagePicker, this._fLauncherChannel, this._bingService) {
     _init();
+    // Check regularly: the TV usually stays on the home screen for days.
+    _dailyTimer = Timer.periodic(Duration(minutes: 30), (_) => refreshDaily());
+  }
+
+  @override
+  void dispose() {
+    _dailyTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _init() async {
     final directory = await getApplicationDocumentsDirectory();
-    _wallpaperFile = File("${directory.path}/wallpaper");
-    if (await _wallpaperFile.exists()) {
-      _wallpaper = await _wallpaperFile.readAsBytes();
+    final file = File("${directory.path}/wallpaper");
+    _wallpaperFile.complete(file);
+    if (await file.exists()) {
+      _wallpaper = await file.readAsBytes();
       notifyListeners();
     }
+  }
+
+  Future<void> _setBytes(Uint8List bytes) async {
+    await (await _wallpaperFile.future).writeAsBytes(bytes);
+    _wallpaper = bytes;
+    notifyListeners();
   }
 
   Future<void> pickWallpaper() async {
@@ -64,42 +88,60 @@ class WallpaperService extends ChangeNotifier {
     }
     final pickedFile = await _imagePicker.pickImage(source: ImageSource.gallery);
     if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
-      await _wallpaperFile.writeAsBytes(bytes);
-      _wallpaper = bytes;
-      await _settingsService.setUnsplashAuthor(null);
-      notifyListeners();
+      await _settingsService!.setBingDailyEnabled(false);
+      await _setBytes(await pickedFile.readAsBytes());
+      await _settingsService!.setUnsplashAuthor(null);
     }
   }
 
-  Future<void> randomFromUnsplash(String query) async {
-    final photo = await _unsplashService.randomPhoto(query);
-    final bytes = await _unsplashService.downloadPhoto(photo);
-    await _wallpaperFile.writeAsBytes(bytes);
-    _wallpaper = bytes;
-    await _settingsService
-        .setUnsplashAuthor(jsonEncode({"username": photo.username, "link": photo.userLink.toString()}));
-    notifyListeners();
+  /// Daily mode: today's Bing image, replaced automatically every day.
+  Future<void> enableDaily() async {
+    await _settingsService!.setBingDailyEnabled(true);
+    await refreshDaily(force: true);
   }
 
-  Future<List<Photo>> searchFromUnsplash(String query) => _unsplashService.searchPhotos(query);
+  Future<void> disableDaily() => _settingsService!.setBingDailyEnabled(false);
 
-  Future<void> setFromUnsplash(Photo photo) async {
-    final bytes = await _unsplashService.downloadPhoto(photo);
-    await _wallpaperFile.writeAsBytes(bytes);
-    _wallpaper = bytes;
-    await _settingsService
-        .setUnsplashAuthor(jsonEncode({"username": photo.username, "link": photo.userLink.toString()}));
-    notifyListeners();
+  Future<void> refreshDaily({bool force = false}) async {
+    final settings = _settingsService;
+    if (settings == null || !settings.bingDailyEnabled || _refreshing) {
+      return;
+    }
+    _refreshing = true;
+    try {
+      final photo = await _bingService.todayPhoto();
+      if (!force && photo.id == settings.bingDailyPhotoId && _wallpaper != null) {
+        return;
+      }
+      await _setBytes(await _bingService.downloadPhoto(photo));
+      await settings.setBingDailyPhotoId(photo.id);
+      await settings.setUnsplashAuthor(jsonEncode({"username": photo.username}));
+    } catch (e) {
+      // Offline or Bing unavailable: keep the current wallpaper and try again later.
+      debugPrint("Could not refresh daily wallpaper: $e");
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<List<Photo>> recentPhotos() => _bingService.recentPhotos();
+
+  Future<void> setPhoto(Photo photo) async {
+    final bytes = await _bingService.downloadPhoto(photo);
+    await _settingsService!.setBingDailyEnabled(false);
+    await _setBytes(bytes);
+    await _settingsService!.setUnsplashAuthor(jsonEncode({"username": photo.username}));
   }
 
   Future<void> setGradient(FLauncherGradient fLauncherGradient) async {
-    if (await _wallpaperFile.exists()) {
-      await _wallpaperFile.delete();
+    final file = await _wallpaperFile.future;
+    if (await file.exists()) {
+      await file.delete();
     }
     _wallpaper = null;
-    _settingsService.setUnsplashAuthor(null);
-    _settingsService.setGradientUuid(fLauncherGradient.uuid);
+    await _settingsService!.setBingDailyEnabled(false);
+    await _settingsService!.setUnsplashAuthor(null);
+    await _settingsService!.setGradientUuid(fLauncherGradient.uuid);
     notifyListeners();
   }
 }

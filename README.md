@@ -1,4 +1,37 @@
-# FLauncher
+# FLauncher Libre
+
+A privacy-focused fork of [FLauncher](https://gitlab.com/flauncher/flauncher) by Étienne Fesser, an open-source launcher for Android TV built with Flutter.
+
+The upstream project has not been updated since March 2023, and its Unsplash wallpaper feature stopped working because its API key (served from Firebase Remote Config) was revoked.
+
+## Changes from upstream
+
+- **No telemetry.** Firebase Analytics, Crashlytics and Remote Config are removed entirely. The app makes no network requests except to download wallpapers.
+- **Daily wallpaper from Bing.** The broken Unsplash integration is replaced with Bing's image of the day, with no account or API key. Turn on *Settings → Wallpaper → Bing → Imagem do dia* and the wallpaper changes automatically every day. You can also pick one of the last ~16 daily images.
+- **Cleaner home screen.** Category titles are hidden, grids default to 9 columns, and the apps sit at the bottom of the screen with the wallpaper above.
+- The upstream unit tests depended on Firebase and Unsplash mocks and were removed.
+
+## Build
+
+Requires Flutter 3.7.5, JDK 17 and the Android SDK (platform 33).
+
+```bash
+flutter pub get
+export SIGNING_KEYSTORE_FILE=/path/to/your.jks SIGNING_KEYSTORE_PASSWORD=... SIGNING_KEY_PASSWORD=... SIGNING_KEY_ALIAS=...
+flutter build apk --release --target-platform android-arm,android-arm64
+```
+
+Releases are signed with a different key than the Play Store version, so uninstall the Play Store FLauncher before installing.
+
+## License
+
+GPL-3.0, like upstream. See [LICENSE](LICENSE).
+
+---
+
+## Upstream README
+
+### FLauncher
 FLauncher is an open-source alternative launcher for Android TV, built with [Flutter](https://flutter.dev).
 
 The project is still at an early development stage and may be unstable. It currently lacks testing on real devices and has only been tested on Chromecast with Google TV.

@@ -43,10 +43,20 @@ class FLauncher extends StatelessWidget {
               backgroundColor: Colors.transparent,
               appBar: _appBar(context),
               body: Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
                 child: Consumer<AppsService>(
                   builder: (context, appsService, _) => appsService.initialized
-                      ? SingleChildScrollView(child: _categories(appsService.categoriesWithApps))
+                      ? LayoutBuilder(
+                          builder: (context, constraints) => SingleChildScrollView(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [_categories(appsService.categoriesWithApps)],
+                              ),
+                            ),
+                          ),
+                        )
                       : _emptyState(context),
                 ),
               ),
@@ -56,6 +66,7 @@ class FLauncher extends StatelessWidget {
       );
 
   Widget _categories(List<CategoryWithApps> categoriesWithApps) => Column(
+        mainAxisSize: MainAxisSize.min,
         children: categoriesWithApps.map((categoryWithApps) {
           switch (categoryWithApps.category.type) {
             case CategoryType.row:
